@@ -1,0 +1,323 @@
+{
+  "name": "dopbase",
+  "displayName": "Dopbase",
+  "description": "Run, debug and read code with your Dopbase secrets, without .env files.",
+  "version": "0.1.0",
+  "preview": true,
+  "publisher": "dopbase",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dophq/vscode.git"
+  },
+  "homepage": "https://dopbase.com",
+  "bugs": {
+    "url": "https://github.com/dophq/vscode/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "dopbase",
+    "secrets",
+    "env",
+    "environment variables",
+    "dotenv"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "A cloned repository can name any Dopbase server, so the extension stays off until you trust the folder."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "The extension runs the dopbase CLI, which needs a real folder on disk."
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished",
+    "workspaceContains:**/dopbase.json",
+    "workspaceContains:**/dopbase.toml",
+    "onView:dopbase.home",
+    "onTerminalProfile:dopbase.terminal",
+    "onDebugResolve:node",
+    "onDebugResolve:pwa-node"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "dopbase.signIn",
+        "title": "Sign in",
+        "category": "Dopbase",
+        "icon": "$(account)"
+      },
+      {
+        "command": "dopbase.signOut",
+        "title": "Sign out",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.switchServer",
+        "title": "Switch server",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.pickEnvironment",
+        "title": "Pick environment",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.openTerminal",
+        "title": "Open terminal with secrets",
+        "category": "Dopbase",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "dopbase.makeTerminalDefault",
+        "title": "Make the Dopbase terminal this workspace's default",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.restartTerminals",
+        "title": "Reopen terminals on the current environment",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.toggleHoverValues",
+        "title": "Show or hide values on hover",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.installCli",
+        "title": "Install the dopbase CLI",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.getStarted",
+        "title": "Get started",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.refresh",
+        "title": "Refresh",
+        "category": "Dopbase",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dopbase.showLog",
+        "title": "Show log",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.revealSecret",
+        "title": "Reveal secret value",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.addSecret",
+        "title": "Add secret to Dopbase",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.confirmServer",
+        "title": "Confirm the project's server",
+        "category": "Dopbase"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "dopbase.revealSecret",
+          "when": "false"
+        },
+        {
+          "command": "dopbase.addSecret",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "dopbase.refresh",
+          "when": "view == dopbase.home",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Dopbase",
+      "properties": {
+        "dopbase.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Full path to the `dopbase` binary. Leave empty to look on `PATH` and in the folders the installers use."
+        },
+        "dopbase.hover.showValues": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show secret values on hover when you're signed in with a personal token. Values in protected environments always need a click. Turn this off before sharing your screen.",
+          "scope": "application"
+        },
+        "dopbase.debug.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Run Node launch configurations through `dopbase run`, so F5 starts your program with the environment's secrets. Set `\"dopbase\": false` in one launch configuration to skip it there.",
+          "scope": "resource"
+        },
+        "dopbase.diagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Point out environment variables your code reads that the environment doesn't have.",
+          "scope": "resource"
+        },
+        "dopbase.diagnostics.ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "NODE_ENV",
+            "PORT",
+            "HOST",
+            "HOSTNAME",
+            "HOME",
+            "PATH",
+            "PWD",
+            "USER",
+            "SHELL",
+            "TERM",
+            "TZ",
+            "LANG",
+            "CI",
+            "DEBUG",
+            "TMPDIR"
+          ],
+          "markdownDescription": "Variable names that are never reported as missing. They usually come from the system or the runtime, not from Dopbase.",
+          "scope": "resource"
+        }
+      }
+    },
+    "terminal": {
+      "profiles": [
+        {
+          "id": "dopbase.terminal",
+          "title": "Dopbase",
+          "icon": "key"
+        }
+      ]
+    },
+    "walkthroughs": [
+      {
+        "id": "getStarted",
+        "title": "Get started with Dopbase",
+        "description": "Install the CLI, sign in, and open a terminal with your secrets.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install the dopbase CLI",
+            "description": "The extension runs the `dopbase` CLI for everything it does.\n[Install Dopbase](command:dopbase.installCli)",
+            "media": {
+              "markdown": "walkthrough/install.md"
+            },
+            "completionEvents": [
+              "onContext:dopbase.cliFound"
+            ]
+          },
+          {
+            "id": "server",
+            "title": "Choose your server",
+            "description": "A repository with a `dopbase.json` or `dopbase.toml` already names its server. Otherwise pick yours.\n[Switch server](command:dopbase.switchServer)",
+            "media": {
+              "markdown": "walkthrough/server.md"
+            },
+            "completionEvents": [
+              "onContext:dopbase.serverReachable"
+            ]
+          },
+          {
+            "id": "signIn",
+            "title": "Sign in",
+            "description": "Use your Dopbase login or a personal token. Runner tokens and AI agent tokens aren't accepted.\n[Sign in](command:dopbase.signIn)",
+            "media": {
+              "markdown": "walkthrough/sign-in.md"
+            },
+            "completionEvents": [
+              "onContext:dopbase.signedIn"
+            ]
+          },
+          {
+            "id": "environment",
+            "title": "Pick an environment",
+            "description": "The project file's choice is used when there is one. You can switch for this window.\n[Pick environment](command:dopbase.pickEnvironment)",
+            "media": {
+              "markdown": "walkthrough/environment.md"
+            },
+            "completionEvents": [
+              "onContext:dopbase.environmentReady"
+            ]
+          },
+          {
+            "id": "run",
+            "title": "Run with your secrets",
+            "description": "Open a terminal that has the environment's secrets, or press F5 on a Node launch configuration.\n[Open terminal](command:dopbase.openTerminal)",
+            "media": {
+              "markdown": "walkthrough/run.md"
+            },
+            "completionEvents": [
+              "onCommand:dopbase.openTerminal"
+            ]
+          }
+        ]
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dopbase",
+          "title": "Dopbase",
+          "icon": "media/dopbase.svg"
+        }
+      ]
+    },
+    "views": {
+      "dopbase": [
+        {
+          "type": "webview",
+          "id": "dopbase.home",
+          "name": "Account",
+          "icon": "media/dopbase.svg"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build",
+    "package": "vsce package --no-dependencies",
+    "vscode:prepublish": "node esbuild.mjs --production"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^22.0.0",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#120E1F",
+    "theme": "dark"
+  }
+}
