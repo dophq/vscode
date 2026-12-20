@@ -1,6 +1,8 @@
 # Dopbase for VS Code
 
-Use your [Dopbase](https://dopbase.com) secrets in VS Code without `.env` files. Open a terminal that already has them, press F5 and your Node app gets them, and see on hover whether the environment has the variable your code reads.
+![Dopbase for VS Code: secrets and environment variables without .env files](.github/assets/banner.png)
+
+Use the secrets and environment variables you keep in [Dopbase](https://dopbase.com), the self-hosted secrets manager, without `.env` files. Open a terminal that already has them, press F5 and your Node app gets them, autocomplete variable names as you type, and see on hover whether the environment has the variable your code reads.
 
 The extension runs the `dopbase` CLI for everything. Values go from the CLI into the processes that need them. Nothing is written to disk or kept in VS Code's storage.
 
