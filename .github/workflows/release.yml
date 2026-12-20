@@ -1,5 +1,5 @@
-# Builds the .vsix for a version tag (0.1.0, no "v") and attaches it to a GitHub release.
-# Publishing to the Marketplace stays manual: download the .vsix from the release and upload it.
+# For a version tag (0.1.0, no "v"): builds the .vsix, publishes it to the Marketplace
+# and attaches it to a GitHub release.
 name: Release
 
 on:
@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     env:
       TAG: ${{ github.ref_name }}
     steps:
@@ -56,6 +57,13 @@ jobs:
 
       - name: Package
         run: npx vsce package --no-dependencies --out "dopbase-$TAG.vsix"
+
+      # Signs in with Marketplace Trusted Publishing (OIDC), so there is no PAT secret.
+      # The policy on the publisher's Trusted Publishing page must name dophq/vscode and release.yml.
+      # Runs before the GitHub release, and --skip-duplicate lets a re-run of a half-finished
+      # release get past a version that is already on the Marketplace.
+      - name: Publish to the Marketplace
+        run: npx vsce publish --oidc --skip-duplicate --packagePath "dopbase-$TAG.vsix"
 
       - name: Create the GitHub release
         env:
