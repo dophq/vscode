@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-21
+
+Holds up better on slow and dropped connections. Still needs the `dopbase` CLI 0.2.5 or later.
+
+### Changed
+
+- When the server can't be reached, the Secrets view and **Pick environment** keep the last names read, and the status bar says offline and since when.
+- The extension reconnects on its own after a dropped connection.
+- Reads that fail on a dropped connection or a 5xx are tried once more. A change that may have reached the server says so; one that surely didn't offers **Try again**.
+- **Pick environment** opens at once, refreshes make fewer CLI calls, and long actions say when the server is slow.
+- A call is stopped only after 75 seconds, so a slow server that still answers isn't cut off at 20.
+
+### Fixed
+
+- With the server down when VS Code started, the Secrets view said you couldn't reach any environment and offered setup. It now says it can't reach the server.
+- A server slower than about 3 seconds no longer shows as offline while lists still load.
+
 ## 0.2.0 - 2026-12-21
 
 Adds a Secrets tree, folder setup, `.env` import, F5 for Python and Dopbase tasks. Still needs the `dopbase` CLI 0.2.5 or later, and nothing here needs a newer CLI or server.
