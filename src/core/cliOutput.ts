@@ -31,6 +31,15 @@ export class CliError extends Error {
     );
   }
 
+  /**
+   * The command wants a person: "interactive password confirmation is
+   * required … Run this in a terminal", or a confirmation that needs --yes.
+   * The caller runs it again in a terminal, where the CLI asks.
+   */
+  get needsTerminal(): boolean {
+    return /run this in a terminal|confirmation is required/i.test(this.message);
+  }
+
   /** "AUTHORIZATION_DENIED: Your access to this environment does not allow this." */
   get forbidden(): boolean {
     return /^(AUTHORIZATION_DENIED|TOKEN_SCOPE_INVALID|FORBIDDEN)$/.test(this.serverCode ?? "");
@@ -43,7 +52,8 @@ export function firstLine(text: string): string {
 
 /**
  * Reads what a `--json` call printed. Success is the bare document (an array
- * for lists, an object for `status`); failure is the `success: false` shape.
+ * for lists, an object for `status`, `null` for `secret delete`); failure is
+ * the `success: false` shape.
  */
 export function parseCliJson<T>(stdout: string, stderr: string, exitCode: number | null): T {
   const parsed = tryJson(stdout.trim());
@@ -74,6 +84,7 @@ export function parseCliJson<T>(stdout: string, stderr: string, exitCode: number
 }
 
 function tryJson(text: string): unknown {
+  if (text === "null") return null;
   if (!text.startsWith("{") && !text.startsWith("[")) return undefined;
   try {
     return JSON.parse(text);

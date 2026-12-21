@@ -47,6 +47,10 @@ describe("parseCliJson", () => {
     ]);
   });
 
+  it("reads the null that secret delete prints on success", () => {
+    expect(parseCliJson("null\n", "", 0)).toBeNull();
+  });
+
   it("uses stderr when a failed call printed no JSON", () => {
     expect(() => parseCliJson("", "Error: connection refused\nmore", 1)).toThrow("Error: connection refused");
   });
@@ -73,5 +77,24 @@ describe("CliError cases", () => {
       '{"error":{"CLI_ERROR":"AUTHORIZATION_DENIED: Your access to this environment does not allow this."},"success":false}',
     );
     expect([error.forbidden, error.needsSignIn]).toEqual([true, false]);
+  });
+
+  it("knows a password confirmation has to happen in a terminal", () => {
+    const error = failure(
+      '{"error":{"CLI_ERROR":"interactive password confirmation is required for plaintext secret access. Run this in a terminal, or set DOPBASE_TOKEN to a runner or personal token"},"success":false}',
+    );
+    expect(error.needsTerminal).toBe(true);
+  });
+
+  it("knows a command that asks for confirmation needs a terminal", () => {
+    const error = failure('{"error":{"CLI_ERROR":"confirmation is required. Pass --yes for non-interactive use"},"success":false}');
+    expect(error.needsTerminal).toBe(true);
+  });
+
+  it("doesn't send a signed-out call to a terminal", () => {
+    const error = failure(
+      '{"error":{"CLI_ERROR":"interactive login requires a terminal. Set DOPBASE_TOKEN for automation"},"success":false}',
+    );
+    expect(error.needsTerminal).toBe(false);
   });
 });
