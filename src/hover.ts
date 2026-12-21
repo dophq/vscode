@@ -33,18 +33,22 @@ export class SecretHover implements vscode.HoverProvider {
     const range = new vscode.Range(position.line, ref.start, position.line, ref.end);
     const args: SecretArgs = { folder: folder.uri.toString(), environment: view.environment, key: ref.key };
     const md = new vscode.MarkdownString(undefined, true);
-    md.isTrusted = { enabledCommands: ["dopbase.revealSecret", "dopbase.addSecret", "dopbase.pickEnvironment"] };
+    md.isTrusted = {
+      enabledCommands: ["dopbase.revealSecret", "dopbase.addSecret", "dopbase.generateSecret", "dopbase.secretHistory", "dopbase.pickEnvironment"],
+    };
 
     const meta = view.keys.get(ref.key);
     if (!meta) {
       md.appendMarkdown(`**${ref.key}** · Unknown value\n\n`);
       md.appendMarkdown(`Not stored in \`${view.environment}\`.\n\n`);
-      md.appendMarkdown(`[Add to Dopbase](${link("dopbase.addSecret", args)}) · [Pick another environment](command:dopbase.pickEnvironment)`);
+      md.appendMarkdown(
+        `[Add to Dopbase](${link("dopbase.addSecret", args)}) · [Generate a value](${link("dopbase.generateSecret", args)}) · [Pick another environment](command:dopbase.pickEnvironment)`,
+      );
       return new vscode.Hover(md, range);
     }
 
     md.appendMarkdown(`**${ref.key}** · \`${view.environment}\`${view.record?.protected ? " $(lock)" : ""}\n\n`);
-    md.appendMarkdown(`Version ${meta.version} · changed ${relativeTime(meta.updatedAt)}\n\n`);
+    md.appendMarkdown(`Version ${meta.version} · changed ${relativeTime(meta.updatedAt)} · [History](${link("dopbase.secretHistory", args)})\n\n`);
     md.appendMarkdown(await this.valuePart(view, args));
     return new vscode.Hover(md, range);
   }

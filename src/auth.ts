@@ -1,5 +1,6 @@
 import * as os from "node:os";
 import * as vscode from "vscode";
+import { busy } from "./progress";
 import { runInTerminal } from "./cliTerminal";
 import { asCliError, type Session } from "./session";
 
@@ -30,7 +31,7 @@ export async function signIn(session: Session, method?: SignInMethod): Promise<v
     return;
   }
   const folder = await session.chooseFolder("Sign in for which folder?");
-  const view = folder && (await session.refresh(folder));
+  const view = folder && (await busy("Reading Dopbase status…", () => session.refresh(folder)));
   const server = view?.status?.server ?? "your Dopbase server";
 
   const methods: { method: SignInMethod; label: string; description: string; args: string[] }[] = [
@@ -63,7 +64,7 @@ export async function signIn(session: Session, method?: SignInMethod): Promise<v
 
   await runInTerminal(cli.path, "Dopbase sign-in", choice.args, folder?.uri ?? os.homedir());
   if (!folder) return;
-  const after = await session.refresh(folder);
+  const after = await busy("Checking your sign-in…", () => session.refresh(folder));
   if (after.access.kind === "allowed") {
     const who = after.access.credential === "personal-token" ? "your personal token" : (after.status?.email ?? "your login");
     void vscode.window.showInformationMessage(`Signed in to ${after.status?.server} with ${who}.`);
@@ -93,7 +94,7 @@ export async function signOut(session: Session): Promise<void> {
   }
   const folder = await session.chooseFolder("Sign out for which folder?");
   if (!folder) return;
-  const view = session.view(folder) ?? (await session.refresh(folder));
+  const view = session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.refresh(folder)));
   if (view.access.kind === "signed-out") {
     void vscode.window.showInformationMessage(`You're not signed in to ${view.status?.server ?? "Dopbase"}.`);
     return;
@@ -101,12 +102,12 @@ export async function signOut(session: Session): Promise<void> {
   session.forgetValues();
   let result: LogoutResult;
   try {
-    result = await cli.json<LogoutResult>(["logout"], { cwd: folder.uri.fsPath });
+    result = await busy("Signing out…", () => cli.json<LogoutResult>(["logout"], { cwd: folder.uri.fsPath }));
   } catch (error) {
     void vscode.window.showErrorMessage(`Couldn't sign out: ${asCliError(error).message}`);
     return;
   }
-  const after = await session.refresh(folder);
+  const after = await busy("Refreshing Dopbase…", () => session.refresh(folder));
   const server = after.status?.server ?? view.status?.server;
   if (result.removed === "folder_token" && after.access.kind !== "signed-out") {
     const next = await vscode.window.showInformationMessage(

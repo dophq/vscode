@@ -1,18 +1,41 @@
 import * as vscode from "vscode";
+import { busy } from "./progress";
 import { signIn, signOut, type SignInMethod } from "./auth";
 import { SecretCompletion } from "./completion";
-import { NodeDebugProvider } from "./debug";
+import { NodeDebugProvider, PythonDebugProvider } from "./debug";
 import { MissingKeys } from "./diagnostics";
+import { DotenvSuggestions, importDotenv } from "./dotenvImport";
 import { pickEnvironment } from "./environmentPicker";
-import { SecretHover, type SecretArgs } from "./hover";
+import {
+  cloneEnvironment,
+  compareEnvironments,
+  editEnvironment,
+  exportEnvironment,
+  openAdmin,
+  useEnvironment,
+} from "./environments";
+import { SecretHover } from "./hover";
 import { installCli, openWalkthrough, welcomeIfMissing } from "./install";
 import { Log } from "./log";
-import { addSecret, revealSecret } from "./secrets";
+import {
+  copySecretName,
+  deleteSecret,
+  generateSecret,
+  newSecret,
+  revealSecret,
+  secretHistory,
+  setSecret,
+} from "./secrets";
 import { confirmServer, switchServer } from "./server";
 import { Session, type FolderView } from "./session";
+import { setupProject } from "./setup";
 import { SidebarProvider } from "./sidebar";
 import { StatusBar } from "./statusBar";
+import { DopbaseTasks } from "./tasks";
 import { Terminals } from "./terminals";
+import { SecretsTree } from "./tree";
+import { checkForUpdates } from "./updates";
+import { KeyUsage } from "./usage";
 
 export function activate(context: vscode.ExtensionContext): void {
   // package.json already opts out of untrusted workspaces; this covers hosts
@@ -31,8 +54,15 @@ function start(context: vscode.ExtensionContext): void {
   const statusBar = new StatusBar(session, terminals);
   const missing = new MissingKeys(session);
   const sidebar = new SidebarProvider(session, terminals);
-  context.subscriptions.push(log, session, terminals, statusBar, missing, sidebar);
-  context.subscriptions.push(vscode.window.registerWebviewViewProvider(SidebarProvider.viewId, sidebar));
+  const usage = new KeyUsage();
+  const tree = new SecretsTree(session, usage);
+  const dotenv = new DotenvSuggestions(session, context);
+  context.subscriptions.push(log, session, terminals, statusBar, missing, sidebar, usage, tree, dotenv);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(SidebarProvider.viewId, sidebar),
+    vscode.window.createTreeView(SecretsTree.viewId, { treeDataProvider: tree, showCollapseAll: true }),
+    vscode.tasks.registerTaskProvider(DopbaseTasks.type, new DopbaseTasks(session)),
+  );
 
   const files: vscode.DocumentSelector = { scheme: "file" };
   context.subscriptions.push(
@@ -40,6 +70,8 @@ function start(context: vscode.ExtensionContext): void {
     vscode.languages.registerCompletionItemProvider(files, new SecretCompletion(session), ".", '"', "'", "`", "("),
     vscode.debug.registerDebugConfigurationProvider("node", new NodeDebugProvider(session)),
     vscode.debug.registerDebugConfigurationProvider("pwa-node", new NodeDebugProvider(session)),
+    vscode.debug.registerDebugConfigurationProvider("debugpy", new PythonDebugProvider(session)),
+    vscode.debug.registerDebugConfigurationProvider("python", new PythonDebugProvider(session)),
   );
 
   const command = (id: string, run: (...args: any[]) => unknown) =>
@@ -55,12 +87,30 @@ function start(context: vscode.ExtensionContext): void {
   command("dopbase.installCli", () => installCli(session));
   command("dopbase.getStarted", () => openWalkthrough(context.extension.id));
   command("dopbase.showLog", () => log.show());
-  command("dopbase.revealSecret", (args: SecretArgs) => revealSecret(session, args));
-  command("dopbase.addSecret", (args: SecretArgs) => addSecret(session, args));
-  command("dopbase.refresh", async () => {
-    await session.locate();
-    await session.refreshAll();
-  });
+  command("dopbase.revealSecret", (args: unknown) => revealSecret(session, args));
+  command("dopbase.addSecret", (args: unknown) => setSecret(session, args));
+  command("dopbase.setSecret", (args: unknown) => setSecret(session, args));
+  command("dopbase.generateSecret", (args: unknown) => generateSecret(session, args));
+  command("dopbase.deleteSecret", (args: unknown) => deleteSecret(session, args));
+  command("dopbase.copySecretName", (args: unknown) => copySecretName(session, args));
+  command("dopbase.secretHistory", (args: unknown) => secretHistory(session, args));
+  command("dopbase.newSecret", (args: unknown) => newSecret(session, args));
+  command("dopbase.useEnvironment", (args: unknown) => useEnvironment(session, args));
+  command("dopbase.editEnvironment", (args: unknown) => editEnvironment(session, args));
+  command("dopbase.exportEnvironment", (args: unknown) => exportEnvironment(session, args));
+  command("dopbase.cloneEnvironment", (args: unknown) => cloneEnvironment(session, args));
+  command("dopbase.compareEnvironments", (args: unknown) => compareEnvironments(session, args));
+  command("dopbase.openAdmin", (args: unknown) => openAdmin(session, args));
+  command("dopbase.setupProject", () => setupProject(session));
+  command("dopbase.importDotenv", (uri?: vscode.Uri) => importDotenv(session, uri));
+  command("dopbase.checkForUpdates", () => checkForUpdates(session, context, true));
+  command("dopbase.refresh", () =>
+    busy("Refreshing Dopbase…", async () => {
+      await session.locate();
+      await session.refreshAll();
+      tree.refresh();
+    }),
+  );
   command("dopbase.toggleHoverValues", async () => {
     const config = vscode.workspace.getConfiguration("dopbase");
     const next = !config.get<boolean>("hover.showValues", true);
@@ -106,6 +156,7 @@ function start(context: vscode.ExtensionContext): void {
     await session.locate();
     void welcomeIfMissing(session, context);
     await session.refreshAll();
+    void checkForUpdates(session, context, false);
   })();
 }
 

@@ -5,6 +5,7 @@ import { findEnvironment, optedIn, treatAsProtected } from "./core/environment";
 import { isEnvironmentRef } from "./core/names";
 import { isSupported } from "./core/version";
 import type { Log } from "./log";
+import { busy } from "./progress";
 
 /** One row of `dopbase --json env list`. */
 export interface EnvironmentRecord {
@@ -26,6 +27,7 @@ export interface SecretMeta {
 }
 
 export type CliState =
+  | { kind: "locating" }
   | { kind: "missing"; searched: string[] }
   | { kind: "too-old"; path: string; version: string }
   | { kind: "ready"; cli: Cli };
@@ -61,7 +63,7 @@ export function envLabel(record: EnvironmentRecord): string {
  * re-implements that order, it only adds the window's own pick on top.
  */
 export class Session implements vscode.Disposable {
-  private cliState: CliState = { kind: "missing", searched: [] };
+  private cliState: CliState = { kind: "locating" };
   private readonly views = new Map<string, FolderView>();
   private readonly inFlight = new Map<string, Promise<FolderView>>();
   /** Folders asked to refresh while a load was running; they load once more after it. */
@@ -72,6 +74,12 @@ export class Session implements vscode.Disposable {
   private readonly values = new Map<string, { value: string; at: number }>();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
+  private readonly keysChanged = new vscode.EventEmitter<string>();
+  /** Fires with an environment reference after the extension changed its secrets. */
+  readonly onDidChangeKeys = this.keysChanged.event;
+  private readonly refreshStarted = new vscode.EventEmitter<Promise<FolderView>>();
+  /** Fires when a folder starts loading, with the load, so views can show progress until it settles. */
+  readonly onDidStartRefresh = this.refreshStarted.event;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -107,6 +115,11 @@ export class Session implements vscode.Disposable {
 
   view(folder: vscode.WorkspaceFolder): FolderView | undefined {
     return this.views.get(folder.uri.toString());
+  }
+
+  /** Whether the folder is loading right now. */
+  refreshing(folder: vscode.WorkspaceFolder): boolean {
+    return this.inFlight.has(folder.uri.toString());
   }
 
   /** The folder of the active editor, else the only or first workspace folder. */
@@ -161,9 +174,15 @@ export class Session implements vscode.Disposable {
    */
   refresh(folder: vscode.WorkspaceFolder): Promise<FolderView> {
     const id = folder.uri.toString();
-    if (this.inFlight.has(id)) this.again.add(id);
-    else this.inFlight.set(id, this.loadUntilSettled(folder, id));
-    return this.inFlight.get(id)!;
+    if (this.inFlight.has(id)) {
+      this.again.add(id);
+      return this.inFlight.get(id)!;
+    }
+    const load = this.loadUntilSettled(folder, id);
+    this.inFlight.set(id, load);
+    this.refreshStarted.fire(load);
+    this.changed.fire();
+    return load;
   }
 
   private async loadUntilSettled(folder: vscode.WorkspaceFolder, id: string): Promise<FolderView> {
@@ -173,6 +192,7 @@ export class Session implements vscode.Disposable {
       return view;
     } finally {
       this.inFlight.delete(id);
+      this.changed.fire();
     }
   }
 
@@ -273,9 +293,22 @@ export class Session implements vscode.Disposable {
     this.values.clear();
   }
 
+  /**
+   * After the extension set, generated, deleted or rolled back a secret, or
+   * imported a file: a revealed value may be out of date, and the tree and
+   * the folder's key list are.
+   */
+  async afterWrite(folder: vscode.WorkspaceFolder, environment: string): Promise<void> {
+    this.values.clear();
+    this.keysChanged.fire(environment);
+    await busy("Refreshing Dopbase…", () => this.refresh(folder));
+  }
+
   dispose(): void {
     this.values.clear();
     this.changed.dispose();
+    this.keysChanged.dispose();
+    this.refreshStarted.dispose();
   }
 }
 

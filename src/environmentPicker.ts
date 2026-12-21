@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
+import { busy } from "./progress";
 import { ensureUsable } from "./terminals";
-import { describeSource, envLabel, type Session } from "./session";
+import { describeSource, envLabel, type FolderView, type Session } from "./session";
 
 /**
  * Picks the environment for this window. The list comes from `env list`,
@@ -8,10 +9,12 @@ import { describeSource, envLabel, type Session } from "./session";
  * pick is kept in workspace state and passed to the CLI as the environment
  * argument; the committed project file is never edited.
  */
+type Item = vscode.QuickPickItem & { value?: string; reset?: boolean };
+
 export async function pickEnvironment(session: Session): Promise<void> {
   const folder = await session.chooseFolder("Pick an environment for which folder?");
   if (!folder) return;
-  const view = await session.refresh(folder);
+  const view = await busy("Reading environments…", () => session.refresh(folder));
   if (view.access.kind !== "allowed") {
     await ensureUsable(view, "pick an environment");
     return;
@@ -20,8 +23,25 @@ export async function pickEnvironment(session: Session): Promise<void> {
     void vscode.window.showErrorMessage(`Couldn't list environments: ${view.error?.message ?? "no answer from the CLI"}`);
     return;
   }
+  const choice = await vscode.window.showQuickPick(pickItems(view), {
+    title: "Dopbase environment for this window",
+    placeHolder: view.status?.project_file
+      ? "The project file's choice applies until you pick another here"
+      : "Only environments you can reach are listed",
+    matchOnDescription: true,
+  });
+  if (!choice) return;
+  if (choice.reset) await session.setPicked(folder, undefined);
+  // Picking what the project file already chooses needs no pick. Without a
+  // project file the pick is what turns Dopbase on for the folder, so keep it.
+  else if (choice.value) {
+    const same = choice.value === view.status?.environment && Boolean(view.status?.project_file);
+    await session.setPicked(folder, same ? undefined : choice.value);
+  }
+}
 
-  type Item = vscode.QuickPickItem & { value?: string; reset?: boolean };
+function pickItems(view: FolderView): Item[] {
+  if (!view.environments) return [];
   const items: Item[] = [];
   const fromCli = view.status?.environment;
   if (view.picked) {
@@ -59,20 +79,5 @@ export async function pickEnvironment(session: Session): Promise<void> {
     }
   }
 
-  const choice = await vscode.window.showQuickPick(items, {
-    title: "Dopbase environment for this window",
-    placeHolder: view.status?.project_file
-      ? "The project file's choice applies until you pick another here"
-      : "Only environments you can reach are listed",
-    matchOnDescription: true,
-  });
-  if (!choice) return;
-  if (choice.reset) await session.setPicked(folder, undefined);
-  // Picking what the project file already chooses needs no pick. Without a
-  // project file the pick is what turns Dopbase on for the folder, so keep it.
-  else if (choice.value) {
-    const same = choice.value === fromCli && Boolean(view.status?.project_file);
-    await session.setPicked(folder, same ? undefined : choice.value);
-  }
+  return items;
 }
-

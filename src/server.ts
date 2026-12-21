@@ -1,5 +1,6 @@
 import * as os from "node:os";
 import * as vscode from "vscode";
+import { busy } from "./progress";
 import { signIn } from "./auth";
 import { runInTerminal } from "./cliTerminal";
 import { asCliError, type Session } from "./session";
@@ -29,7 +30,7 @@ export async function switchServer(session: Session, context: vscode.ExtensionCo
   }
 
   const folder = session.activeFolder();
-  const view = folder && (session.view(folder) ?? (await session.refresh(folder)));
+  const view = folder && (session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.refresh(folder))));
   const current = view?.status?.server;
   const saved = view?.status?.global_server ?? current;
   const recent = context.globalState.get<string[]>(RECENT_KEY, []);
@@ -88,7 +89,7 @@ export async function switchServer(session: Session, context: vscode.ExtensionCo
   try {
     // Run outside the workspace so a project file can't change which
     // server `connect` starts from.
-    await cli.json(["connect", url, "--yes"], { cwd: os.homedir(), timeoutMs: 30_000 });
+    await busy(`Switching to ${url}…`, () => cli.json(["connect", url, "--yes"], { cwd: os.homedir(), timeoutMs: 30_000 }));
   } catch (error) {
     void vscode.window.showErrorMessage(`Couldn't switch to ${url}: ${asCliError(error).message}`);
     return;
@@ -98,7 +99,7 @@ export async function switchServer(session: Session, context: vscode.ExtensionCo
   const remembered = [url, saved, ...recent].filter((r): r is string => Boolean(r));
   await context.globalState.update(RECENT_KEY, [...new Set(remembered)].slice(0, 8));
   session.forgetValues();
-  await session.refreshAll();
+  await busy("Refreshing Dopbase…", () => session.refreshAll());
   const after = folder && session.view(folder);
   if (after?.access.kind === "signed-out") {
     const next = await vscode.window.showInformationMessage(`Switched to ${after.status?.server ?? url}. Sign in to use it.`, "Sign in");
@@ -117,7 +118,7 @@ export async function confirmServer(session: Session): Promise<void> {
   const folder = await session.chooseFolder("Confirm the server for which folder?");
   if (!cli || !folder) return;
   await runInTerminal(cli.path, "Dopbase · confirm server", ["env", "list"], folder.uri);
-  await session.refresh(folder);
+  await busy("Refreshing Dopbase…", () => session.refresh(folder));
 }
 
 function isRemotePlainHttp(url: string): boolean {

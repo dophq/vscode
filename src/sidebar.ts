@@ -5,7 +5,7 @@ import type { Terminals } from "./terminals";
 
 /** What the page draws. Built from the session; never holds a value or a credential. */
 export interface SidebarState {
-  cli: "missing" | "too-old" | "ready";
+  cli: "locating" | "missing" | "too-old" | "ready";
   cliVersion?: string;
   folder?: string;
   multiRoot: boolean;
@@ -23,6 +23,7 @@ export interface SidebarState {
   secrets?: number;
   stale?: number;
   envOverride?: boolean;
+  projectFile?: boolean;
 }
 
 /** The commands the page may run. Anything else it posts is ignored. */
@@ -38,6 +39,9 @@ const ALLOWED = new Set([
   "dopbase.confirmServer",
   "dopbase.refresh",
   "dopbase.showLog",
+  "dopbase.setupProject",
+  "dopbase.importDotenv",
+  "dopbase.compareEnvironments",
 ]);
 const METHODS = new Set(["login", "browser", "token"]);
 
@@ -58,6 +62,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
   ) {
     this.subscriptions.push(
       session.onDidChange(() => this.post()),
+      // The view's own progress bar, while a refresh runs.
+      session.onDidStartRefresh((load) => vscode.window.withProgress({ location: { viewId: SidebarProvider.viewId } }, () => load)),
       terminals.onDidChange(() => this.post()),
       vscode.window.onDidChangeActiveTextEditor(() => this.post()),
     );
@@ -89,6 +95,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
   state(): SidebarState {
     const cli = this.session.cli;
     const multiRoot = (vscode.workspace.workspaceFolders?.length ?? 0) > 1;
+    if (cli.kind === "locating") return { cli: "locating", multiRoot, loading: true };
     if (cli.kind === "missing") return { cli: "missing", multiRoot, loading: false };
     if (cli.kind === "too-old") return { cli: "too-old", cliVersion: cli.version, multiRoot, loading: false };
 
@@ -116,6 +123,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
       secrets: view.keys?.size,
       stale: view.environment ? this.terminals.staleCount(folder, view.environment) : 0,
       envOverride: status.authentication === "environment",
+      projectFile: Boolean(status.project_file),
     };
   }
 
@@ -217,7 +225,9 @@ function folderLine(s) {
 
 function render(s) {
   const parts = [];
-  if (s.cli === "missing") {
+  if (s.cli === "locating") {
+    parts.push(el("p", { class: "muted" }, "Looking for the dopbase CLI…"));
+  } else if (s.cli === "missing") {
     parts.push(
       el("h2", {}, "Install the dopbase CLI"),
       el("p", { class: "muted" }, "The extension runs the dopbase CLI for everything, and it isn't on this machine yet."),
@@ -290,15 +300,21 @@ function render(s) {
           typeof s.secrets === "number" ? " · " + s.secrets + (s.secrets === 1 ? " secret" : " secrets") : "")),
         button("Open terminal with secrets", "dopbase.openTerminal"),
         button("Pick another environment", "dopbase.pickEnvironment", { secondary: true }));
+      if (!s.projectFile) parts.push(el("p", { class: "muted small" },
+        "This pick only applies to this window. ",
+        link("Set up this folder", "dopbase.setupProject"),
+        " to save the project in dopbase.json for everyone."));
       if (s.stale) parts.push(el("p", { class: "warn small" },
         s.stale + (s.stale === 1 ? " terminal is" : " terminals are") + " still on another environment. ",
         link("Reopen", "dopbase.restartTerminals")));
     } else {
       parts.push(
-        el("p", { class: "muted" }, "No environment chosen for this folder yet."),
-        button("Pick environment", "dopbase.pickEnvironment"));
+        el("p", { class: "muted" }, "This folder doesn't use Dopbase yet. Set it up to create or choose a project, or pick an environment for this window only."),
+        button("Set up this folder", "dopbase.setupProject"),
+        button("Pick environment", "dopbase.pickEnvironment", { secondary: true }));
     }
     parts.push(el("div", { class: "links" },
+      link("Import a .env file", "dopbase.importDotenv"),
       s.envOverride ? el("span", { class: "muted" }, "Signed in through DOPBASE_TOKEN") : link("Sign out", "dopbase.signOut"),
       link("Show log", "dopbase.showLog")));
   }

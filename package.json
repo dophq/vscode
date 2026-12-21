@@ -2,7 +2,7 @@
   "name": "dopbase",
   "displayName": "Dopbase: Secrets & Environment Variables",
   "description": "Run, debug and autocomplete environment variables from Dopbase, the self-hosted secrets manager, instead of .env files.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "preview": true,
   "publisher": "dopbase",
   "license": "Apache-2.0",
@@ -68,7 +68,10 @@
     "onView:dopbase.home",
     "onTerminalProfile:dopbase.terminal",
     "onDebugResolve:node",
-    "onDebugResolve:pwa-node"
+    "onDebugResolve:pwa-node",
+    "onDebugResolve:debugpy",
+    "onDebugResolve:python",
+    "onView:dopbase.secrets"
   ],
   "contributes": {
     "commands": [
@@ -138,7 +141,8 @@
       {
         "command": "dopbase.revealSecret",
         "title": "Reveal secret value",
-        "category": "Dopbase"
+        "category": "Dopbase",
+        "icon": "$(eye)"
       },
       {
         "command": "dopbase.addSecret",
@@ -149,17 +153,150 @@
         "command": "dopbase.confirmServer",
         "title": "Confirm the project's server",
         "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.setupProject",
+        "title": "Set up this folder",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.importDotenv",
+        "title": "Import a .env file",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.setSecret",
+        "title": "Set value",
+        "category": "Dopbase",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "dopbase.generateSecret",
+        "title": "Generate a random value",
+        "category": "Dopbase",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "dopbase.deleteSecret",
+        "title": "Delete secret",
+        "category": "Dopbase",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "dopbase.copySecretName",
+        "title": "Copy name",
+        "category": "Dopbase",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "dopbase.secretHistory",
+        "title": "History and rollback",
+        "category": "Dopbase",
+        "icon": "$(history)"
+      },
+      {
+        "command": "dopbase.newSecret",
+        "title": "Add secret",
+        "category": "Dopbase",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dopbase.useEnvironment",
+        "title": "Use in this window",
+        "category": "Dopbase",
+        "icon": "$(check)"
+      },
+      {
+        "command": "dopbase.editEnvironment",
+        "title": "Edit all secrets in a terminal",
+        "category": "Dopbase",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "dopbase.exportEnvironment",
+        "title": "Export to a file",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.cloneEnvironment",
+        "title": "Clone environment",
+        "category": "Dopbase"
+      },
+      {
+        "command": "dopbase.compareEnvironments",
+        "title": "Compare with another environment",
+        "category": "Dopbase",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "dopbase.openAdmin",
+        "title": "Open in the admin UI",
+        "category": "Dopbase",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "dopbase.checkForUpdates",
+        "title": "Check for a newer dopbase CLI",
+        "category": "Dopbase"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "dopbase.revealSecret",
+          "command": "dopbase.addSecret",
           "when": "false"
         },
         {
-          "command": "dopbase.addSecret",
+          "command": "dopbase.copySecretName",
           "when": "false"
+        },
+        {
+          "command": "dopbase.useEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "dopbase.revealSecret",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.setSecret",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.generateSecret",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.deleteSecret",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.secretHistory",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.newSecret",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.editEnvironment",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.exportEnvironment",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.cloneEnvironment",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.compareEnvironments",
+          "when": "dopbase.signedIn"
+        },
+        {
+          "command": "dopbase.openAdmin",
+          "when": "dopbase.signedIn"
         }
       ],
       "view/title": [
@@ -167,6 +304,115 @@
           "command": "dopbase.refresh",
           "when": "view == dopbase.home",
           "group": "navigation"
+        },
+        {
+          "command": "dopbase.refresh",
+          "when": "view == dopbase.secrets",
+          "group": "navigation@9"
+        },
+        {
+          "command": "dopbase.compareEnvironments",
+          "when": "view == dopbase.secrets && dopbase.environmentReady",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dopbase.setupProject",
+          "when": "view == dopbase.secrets",
+          "group": "more@1"
+        },
+        {
+          "command": "dopbase.importDotenv",
+          "when": "view == dopbase.secrets",
+          "group": "more@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dopbase.revealSecret",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "inline@1"
+        },
+        {
+          "command": "dopbase.secretHistory",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "inline@2"
+        },
+        {
+          "command": "dopbase.revealSecret",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "1_value@1"
+        },
+        {
+          "command": "dopbase.setSecret",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "1_value@2"
+        },
+        {
+          "command": "dopbase.generateSecret",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "1_value@3"
+        },
+        {
+          "command": "dopbase.secretHistory",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "2_history@1"
+        },
+        {
+          "command": "dopbase.copySecretName",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "dopbase.deleteSecret",
+          "when": "view == dopbase.secrets && viewItem == dopbaseKey",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "dopbase.newSecret",
+          "when": "view == dopbase.secrets && viewItem =~ /^dopbaseEnv/",
+          "group": "inline@1"
+        },
+        {
+          "command": "dopbase.newSecret",
+          "when": "view == dopbase.secrets && viewItem =~ /^dopbaseEnv/",
+          "group": "1_add@1"
+        },
+        {
+          "command": "dopbase.useEnvironment",
+          "when": "view == dopbase.secrets && viewItem == dopbaseEnv",
+          "group": "2_use@1"
+        },
+        {
+          "command": "dopbase.compareEnvironments",
+          "when": "view == dopbase.secrets && viewItem =~ /^dopbaseEnv/",
+          "group": "3_compare@1"
+        },
+        {
+          "command": "dopbase.editEnvironment",
+          "when": "view == dopbase.secrets && viewItem =~ /^dopbaseEnv/",
+          "group": "4_edit@1"
+        },
+        {
+          "command": "dopbase.cloneEnvironment",
+          "when": "view == dopbase.secrets && viewItem =~ /^dopbaseEnv/",
+          "group": "4_edit@2"
+        },
+        {
+          "command": "dopbase.exportEnvironment",
+          "when": "view == dopbase.secrets && viewItem =~ /^dopbaseEnv/",
+          "group": "4_edit@3"
+        },
+        {
+          "command": "dopbase.openAdmin",
+          "when": "view == dopbase.secrets && viewItem =~ /^dopbaseEnv/",
+          "group": "5_open@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "dopbase.importDotenv",
+          "when": "dopbase.cliFound && resourceFilename =~ /^\\.env($|\\.)/ && !explorerResourceIsFolder",
+          "group": "7_modification@9"
         }
       ]
     },
@@ -188,7 +434,7 @@
         "dopbase.debug.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Run Node launch configurations through `dopbase run`, so F5 starts your program with the environment's secrets. Set `\"dopbase\": false` in one launch configuration to skip it there.",
+          "markdownDescription": "Run Node and Python launch configurations through `dopbase run`, so F5 starts your program with the environment's secrets. Set `\"dopbase\": false` in one launch configuration to skip it there.",
           "scope": "resource"
         },
         "dopbase.diagnostics.enabled": {
@@ -221,6 +467,24 @@
           ],
           "markdownDescription": "Variable names that are never reported as missing. They usually come from the system or the runtime, not from Dopbase.",
           "scope": "resource"
+        },
+        "dopbase.tree.markUnused": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "In the Secrets view, dim keys in this window's environment that no code in the folder reads."
+        },
+        "dopbase.dotenv.suggestImport": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Offer to import `.env` files you open or create into Dopbase. Templates such as `.env.example` are never offered."
+        },
+        "dopbase.checkForUpdates": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Check once a day whether a newer `dopbase` CLI is out, using `dopbase update`, and say so once per version."
         }
       }
     },
@@ -313,9 +577,57 @@
           "id": "dopbase.home",
           "name": "Account",
           "icon": "media/dopbase.svg"
+        },
+        {
+          "id": "dopbase.secrets",
+          "name": "Secrets",
+          "icon": "media/dopbase.svg",
+          "contextualTitle": "Dopbase"
         }
       ]
-    }
+    },
+    "viewsWelcome": [
+      {
+        "view": "dopbase.secrets",
+        "contents": "Install the dopbase CLI to browse your secrets.\n[Install the CLI](command:dopbase.installCli)",
+        "when": "!dopbase.cliFound"
+      },
+      {
+        "view": "dopbase.secrets",
+        "contents": "Sign in to see your projects, environments and secrets.\n[Sign in](command:dopbase.signIn)",
+        "when": "dopbase.cliFound && !dopbase.signedIn"
+      },
+      {
+        "view": "dopbase.secrets",
+        "contents": "You can't reach any environment on this server yet.\n[Set up this folder](command:dopbase.setupProject)",
+        "when": "dopbase.cliFound && dopbase.signedIn"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "dopbase",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The program to run with the environment's secrets, for example npm."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments for the command."
+          },
+          "environment": {
+            "type": "string",
+            "description": "Environment to use, as project/environment. Defaults to the one this window uses."
+          }
+        }
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",

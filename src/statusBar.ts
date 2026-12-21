@@ -28,6 +28,10 @@ export class StatusBar implements vscode.Disposable {
       item.hide();
       return;
     }
+    if (cli.kind === "locating") {
+      this.set("$(sync~spin) Dopbase", "Looking for the dopbase CLI…", "dopbase.showLog");
+      return;
+    }
     if (cli.kind === "missing") {
       this.set("$(warning) Dopbase: install the CLI", "The dopbase CLI isn't installed. Click to see how.", "dopbase.installCli");
       item.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
@@ -99,7 +103,9 @@ export class StatusBar implements vscode.Disposable {
     const offline = status.server_status === "connected" ? "" : " $(cloud-offline)";
     const stale = this.terminals.staleCount(view.folder, view.environment);
     const staleText = stale ? ` $(sync) ${stale}` : "";
-    item.text = `$(key) ${view.environment}${lock}${offline}${staleText}`;
+    // Spins while the view is being re-read, so a slow server reads as busy.
+    const icon = this.session.refreshing(view.folder) ? "$(sync~spin)" : "$(key)";
+    item.text = `${icon} ${view.environment}${lock}${offline}${staleText}`;
     item.command = "dopbase.pickEnvironment";
     item.tooltip = this.tooltip(view, stale);
     item.show();
