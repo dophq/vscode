@@ -4,6 +4,7 @@ import { runInTerminal } from "./cliTerminal";
 import { findEnvironment, treatAsProtected } from "./core/environment";
 import { isEnvironmentRef, isSecretKey } from "./core/names";
 import { relativeTime } from "./core/time";
+import { writeFailure } from "./core/connection";
 import { asCliError, type EnvironmentRecord, type FolderView, type SecretMeta, type Session } from "./session";
 import { ensureUsable } from "./terminals";
 
@@ -62,7 +63,7 @@ export async function resolveEnv(session: Session, args: unknown, doing: string)
     folder = await session.chooseFolder(`Which folder's environment do you want to ${doing}?`);
   }
   if (!folder) return undefined;
-  const view = session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.refresh(folder!)));
+  const view = session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.current(folder!)));
   if (environment) {
     if (!(await ensureUsable({ ...view, environment }, doing))) return undefined;
   } else {
@@ -74,9 +75,11 @@ export async function resolveEnv(session: Session, args: unknown, doing: string)
 }
 
 /** A key passed in, else one picked from the environment's list. */
-export async function resolveKey(session: Session, args: unknown, doing: string): Promise<KeyTarget | undefined> {
+export async function resolveKey(session: Session, args: unknown, doing: string, needs: { meta?: boolean } = {}): Promise<KeyTarget | undefined> {
   const target = await resolveEnv(session, args, doing);
   if (!target) return undefined;
+  // A key passed in needs no list, unless the caller reads its version.
+  if (isKeyArgs(args) && !needs.meta) return { ...target, key: args.key };
   const keys = await keysOf(session, target);
   if (!keys) return undefined;
   if (isKeyArgs(args)) return { ...target, key: args.key, meta: keys.find((meta) => meta.key === args.key) };
@@ -93,7 +96,10 @@ export async function resolveKey(session: Session, args: unknown, doing: string)
 
 /** Key names and versions in an environment, never values. Undefined after a failure the user has been told about. */
 export async function keysOf(session: Session, target: EnvTarget): Promise<SecretMeta[] | undefined> {
-  if (target.environment === target.view.environment && target.view.keys) return [...target.view.keys.values()];
+  // Compared by record: the tree passes project/name while the window's
+  // environment may be the short name the CLI resolved.
+  const current = target.record && target.record.id === target.view.record?.id;
+  if ((current || target.environment === target.view.environment) && target.view.keys) return [...target.view.keys.values()];
   try {
     return await busy(`Listing secrets in ${target.environment}…`, () =>
       session.ready!.json<SecretMeta[]>(["secret", "list", target.environment], { cwd: target.folder.uri.fsPath }),
@@ -130,6 +136,8 @@ export interface Write {
   failure: string;
   /** Shown in the status bar while it runs: "Deleting API_KEY…". */
   progress: string;
+  /** The environment whose secrets it changes, so a change that may have gone through re-reads them. */
+  environment?: string;
 }
 
 /**
@@ -146,7 +154,7 @@ export async function runWrite<T>(session: Session, folder: vscode.WorkspaceFold
   try {
     const full = confirms ? [...args, "--yes"] : args;
     // The terminal fallback below waits on a person, so only the call itself shows progress.
-    const result = await busy(progress, () => cli.json<T>(full, { cwd: folder.uri.fsPath, timeoutMs: 60_000 }));
+    const result = await busy(progress, () => cli.json<T>(full, { cwd: folder.uri.fsPath }));
     return { ok: true, result };
   } catch (error) {
     const cliError = asCliError(error);
@@ -154,7 +162,15 @@ export async function runWrite<T>(session: Session, folder: vscode.WorkspaceFold
       const code = await runInTerminal(cli.path, terminalName, args, folder.uri);
       return code === 0 ? { ok: true } : { ok: false };
     }
-    void vscode.window.showErrorMessage(`${failure}: ${cliError.message}`);
-    return { ok: false };
+    const kind = cliError.connection;
+    const { text, retry } = writeFailure(failure, cliError.message, kind);
+    // The change may be on the server already: show what's there once it answers.
+    if (kind && !retry) void (write.environment ? session.afterWrite(folder, write.environment) : session.refresh(folder));
+    if (!retry) {
+      void vscode.window.showErrorMessage(text);
+      return { ok: false };
+    }
+    const again = await vscode.window.showErrorMessage(text, "Try again");
+    return again ? runWrite<T>(session, folder, write) : { ok: false };
   }
 }

@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import { busy } from "./progress";
 import { ensureUsable } from "./terminals";
 import { describeSource, envLabel, type FolderView, type Session } from "./session";
 
@@ -14,30 +13,72 @@ type Item = vscode.QuickPickItem & { value?: string; reset?: boolean };
 export async function pickEnvironment(session: Session): Promise<void> {
   const folder = await session.chooseFolder("Pick an environment for which folder?");
   if (!folder) return;
-  const view = await busy("Reading environments…", () => session.refresh(folder));
-  if (view.access.kind !== "allowed") {
-    await ensureUsable(view, "pick an environment");
-    return;
-  }
-  if (!view.environments) {
-    void vscode.window.showErrorMessage(`Couldn't list environments: ${view.error?.message ?? "no answer from the CLI"}`);
-    return;
-  }
-  const choice = await vscode.window.showQuickPick(pickItems(view), {
-    title: "Dopbase environment for this window",
-    placeHolder: view.status?.project_file
+
+  // The list opens at once from what the session already read, and spins
+  // while a fresh read runs: on a far server that read takes a second or
+  // more. Names only come from the cache; picking one re-reads everything.
+  const pick = vscode.window.createQuickPick<Item>();
+  pick.title = "Dopbase environment for this window";
+  pick.matchOnDescription = true;
+  let view = session.view(folder);
+  const fill = (from: FolderView) => {
+    const active = pick.activeItems[0]?.value;
+    pick.items = pickItems(from);
+    pick.placeholder = from.status?.project_file
       ? "The project file's choice applies until you pick another here"
-      : "Only environments you can reach are listed",
-    matchOnDescription: true,
+      : "Only environments you can reach are listed";
+    const again = pick.items.find((item) => item.value !== undefined && item.value === active);
+    if (again) pick.activeItems = [again];
+  };
+  if (view && usable(view)) fill(view);
+  else pick.placeholder = "Loading environments…";
+  pick.busy = true;
+  pick.show();
+
+  let hidden = false;
+  let refused: FolderView | undefined;
+  const loaded = session.current(folder).then((fresh) => {
+    view = fresh;
+    if (hidden) return;
+    pick.busy = false;
+    if (usable(fresh)) fill(fresh);
+    else {
+      refused = fresh;
+      pick.hide();
+    }
   });
-  if (!choice) return;
-  if (choice.reset) await session.setPicked(folder, undefined);
+  const choice = await new Promise<Item | undefined>((resolve) => {
+    pick.onDidAccept(() => {
+      resolve(pick.selectedItems[0]);
+      pick.hide();
+    });
+    pick.onDidHide(() => {
+      hidden = true;
+      resolve(undefined);
+    });
+  });
+  pick.dispose();
+
+  if (!choice) {
+    if (!refused) return;
+    if (refused.access.kind !== "allowed") await ensureUsable(refused, "pick an environment");
+    else void vscode.window.showErrorMessage(`Couldn't list environments: ${refused.error?.message ?? "no answer from the CLI"}`);
+    return;
+  }
+  if (choice.reset) {
+    await session.setPicked(folder, undefined);
+    return;
+  }
+  if (!choice.value) return;
   // Picking what the project file already chooses needs no pick. Without a
   // project file the pick is what turns Dopbase on for the folder, so keep it.
-  else if (choice.value) {
-    const same = choice.value === view.status?.environment && Boolean(view.status?.project_file);
-    await session.setPicked(folder, same ? undefined : choice.value);
-  }
+  if (!view) await loaded;
+  const same = choice.value === view?.status?.environment && Boolean(view?.status?.project_file);
+  await session.setPicked(folder, same ? undefined : choice.value);
+}
+
+function usable(view: FolderView): boolean {
+  return view.access.kind === "allowed" && Boolean(view.environments);
 }
 
 function pickItems(view: FolderView): Item[] {

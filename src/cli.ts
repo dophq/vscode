@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { access, constants } from "node:fs/promises";
 import * as os from "node:os";
 import { CliError, parseCliJson } from "./core/cliOutput";
+import { isRead, retriesRead } from "./core/connection";
 import { binaryCandidates } from "./core/locate";
 import { cmdCommandLine } from "./core/names";
 import { parseVersion } from "./core/version";
@@ -52,6 +53,15 @@ export interface RunOptions {
   timeoutMs?: number;
 }
 
+/**
+ * The CLI waits 30 seconds for each request and some commands make two or
+ * three, so a slow server can take longer than that and still answer. This
+ * only stops a call that is stuck; the CLI's own limit reports first.
+ */
+const STUCK_MS = 75_000;
+/** Pause before the one retry of a read, long enough for a restarting server to listen again. */
+const RETRY_PAUSE_MS = 1_000;
+
 export interface CliLogger {
   command(args: string[], cwd: string): void;
   result(args: string[], code: number | null, ms: number): void;
@@ -71,12 +81,29 @@ export class Cli {
     private readonly log: CliLogger,
   ) {}
 
-  /** Runs `dopbase --json <args>` and returns the parsed document. */
+  /**
+   * Runs `dopbase --json <args>` and returns the parsed document. A read
+   * that couldn't reach the server is tried once more.
+   */
   async json<T>(args: string[], options: RunOptions): Promise<T> {
-    const full = ["--json", ...args];
-    const { stdout, stderr, code, timedOut } = await this.exec(full, options);
     try {
-      if (timedOut) throw new CliError(`dopbase ${args[0] ?? ""} didn't answer in time.`, undefined, undefined, code);
+      return await this.once<T>(args, options);
+    } catch (error) {
+      if (!(error instanceof CliError) || !isRead(args) || !retriesRead(error.connection)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
+      return this.once<T>(args, options);
+    }
+  }
+
+  private async once<T>(args: string[], options: RunOptions): Promise<T> {
+    const full = ["--json", ...args];
+    const timeoutMs = options.timeoutMs ?? STUCK_MS;
+    const { stdout, stderr, code, timedOut } = await this.exec(full, { ...options, timeoutMs });
+    try {
+      if (timedOut) {
+        const seconds = Math.round(timeoutMs / 1000);
+        throw new CliError(`dopbase ${args[0] ?? ""} got no answer in ${seconds} seconds.`, undefined, undefined, code, true);
+      }
       return parseCliJson<T>(stdout, stderr, code);
     } catch (error) {
       if (error instanceof CliError) this.log.failure(full, error.message);
@@ -102,7 +129,7 @@ export class Cli {
         viaShell ? [] : args,
         {
           cwd: options.cwd,
-          timeout: options.timeoutMs ?? 20_000,
+          timeout: options.timeoutMs,
           maxBuffer: 8 * 1024 * 1024,
           env: { ...process.env, NO_COLOR: "1" },
           shell: viaShell,

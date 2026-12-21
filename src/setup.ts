@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { writeFailure } from "./core/connection";
 import { busy } from "./progress";
 import { isImportCandidate } from "./core/dotenv";
 import { isNewName, projectFileText, suggestName } from "./core/projectFile";
@@ -36,7 +37,7 @@ export async function setupProject(session: Session, options: SetupOptions = {})
   }
   const folder = options.folder ?? (await session.chooseFolder("Set up which folder?"));
   if (!folder) return;
-  const view = await busy("Reading Dopbase status…", () => session.refresh(folder));
+  const view = await busy("Reading Dopbase status…", () => session.current(folder));
   if (view.access.kind !== "allowed") {
     await ensureUsable(view, "set up this folder");
     return;
@@ -69,9 +70,8 @@ export async function setupProject(session: Session, options: SetupOptions = {})
   }
   const environment = await chooseEnvironment(session, folder, projectPick.project, view.environments ?? []);
   if (!environment) return;
-  const server = (await busy("Reading Dopbase status…", () => session.refresh(folder))).status?.server ?? view.status!.server;
   const fileUri = vscode.Uri.joinPath(folder.uri, "dopbase.json");
-  await vscode.workspace.fs.writeFile(fileUri, new TextEncoder().encode(projectFileText(server, environment.projectName, environment.name)));
+  await vscode.workspace.fs.writeFile(fileUri, new TextEncoder().encode(projectFileText(view.status!.server, environment.projectName, environment.name)));
   const updated = await busy("Refreshing Dopbase…", () => session.refresh(folder));
   if (options.from) {
     const target: EnvTarget = { folder, view: updated, environment: envLabel(environment), record: environment };
@@ -121,10 +121,10 @@ async function newProject(session: Session, folder: vscode.WorkspaceFolder, proj
   try {
     result = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Creating ${project}/${environment}…` },
-      () => session.ready!.json<InitResult>(args, { cwd: folder.uri.fsPath, timeoutMs: 60_000 }),
+      () => session.ready!.json<InitResult>(args, { cwd: folder.uri.fsPath }),
     );
   } catch (error) {
-    void vscode.window.showErrorMessage(`Couldn't create ${project}/${environment}: ${asCliError(error).message}`);
+    void vscode.window.showErrorMessage(createFailure(`${project}/${environment}`, error));
     return;
   }
   // init wrote dopbase.json, so the whole view changes.
@@ -151,10 +151,10 @@ async function createEmpty(session: Session, folder: vscode.WorkspaceFolder, pro
       },
     );
   } catch (error) {
-    void vscode.window.showErrorMessage(`Couldn't create ${project}/${environment}: ${asCliError(error).message}`);
+    void vscode.window.showErrorMessage(createFailure(`${project}/${environment}`, error));
     return;
   }
-  const server = (await busy("Reading Dopbase status…", () => session.refresh(folder))).status?.server;
+  const server = session.view(folder)?.status?.server ?? (await busy("Reading Dopbase status…", () => session.refresh(folder))).status?.server;
   if (!server) {
     void vscode.window.showErrorMessage(`Created ${project}/${environment}, but couldn't read the server to write dopbase.json. Run Set up this folder again and pick the project.`);
     return;
@@ -219,7 +219,7 @@ async function chooseEnvironment(
       session.ready!.json<EnvironmentRecord>(["env", "create", `${project}/${name}`], { cwd: folder.uri.fsPath }),
     );
   } catch (error) {
-    void vscode.window.showErrorMessage(`Couldn't create ${project}/${name}: ${asCliError(error).message}`);
+    void vscode.window.showErrorMessage(createFailure(`${project}/${name}`, error));
     return undefined;
   }
 }
@@ -230,4 +230,9 @@ async function announce(fileUri: vscode.Uri, environment: string): Promise<void>
     "Open dopbase.json",
   );
   if (choice) await vscode.window.showTextDocument(fileUri);
+}
+
+function createFailure(ref: string, error: unknown): string {
+  const cliError = asCliError(error);
+  return writeFailure(`Couldn't create ${ref}`, cliError.message, cliError.connection).text;
 }

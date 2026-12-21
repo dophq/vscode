@@ -128,9 +128,9 @@ function start(context: vscode.ExtensionContext): void {
   for (const watcher of watchers) {
     context.subscriptions.push(
       watcher,
-      watcher.onDidChange((uri) => refreshFor(session, uri)),
-      watcher.onDidCreate((uri) => refreshFor(session, uri)),
-      watcher.onDidDelete((uri) => refreshFor(session, uri)),
+      watcher.onDidChange((uri) => void refreshFor(session, uri)),
+      watcher.onDidCreate((uri) => void refreshFor(session, uri)),
+      watcher.onDidDelete((uri) => void refreshFor(session, uri)),
     );
   }
   context.subscriptions.push(
@@ -163,9 +163,15 @@ function start(context: vscode.ExtensionContext): void {
 /** "Not now" on the sign-in prompt holds for this workspace; the sidebar and status bar still offer sign-in. */
 const NOT_NOW_KEY = "dopbase.signInPromptDismissed";
 
-function refreshFor(session: Session, uri: vscode.Uri): void {
+async function refreshFor(session: Session, uri: vscode.Uri): Promise<void> {
   const folder = vscode.workspace.getWorkspaceFolder(uri);
-  if (folder) void session.refresh(folder);
+  if (!folder) return;
+  // A deleted file has no time; refresh for it.
+  const changedAt = await Promise.resolve(vscode.workspace.fs.stat(uri)).then(
+    (stat) => stat.mtime,
+    () => undefined,
+  );
+  session.refreshIfOlder(folder, changedAt);
 }
 
 /**

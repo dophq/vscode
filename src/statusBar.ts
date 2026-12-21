@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
-import type { Session } from "./session";
+import { clock } from "./progress";
+import { shownAsOf, type FolderView, type Session } from "./session";
 import type { Terminals } from "./terminals";
 
 /** One status bar item: what this window uses, or the next thing to do. */
@@ -94,13 +95,17 @@ export class StatusBar implements vscode.Disposable {
       item.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
       return;
     }
+    if (view.offline) {
+      this.renderOffline(view);
+      return;
+    }
     if (!view.environment) {
       this.set("$(key) Dopbase: pick environment", `Signed in to ${status.server}. No environment chosen yet.`, "dopbase.pickEnvironment");
       return;
     }
 
     const lock = view.record?.protected ? " $(lock)" : "";
-    const offline = status.server_status === "connected" ? "" : " $(cloud-offline)";
+    const offline = view.reachable ? "" : " $(cloud-offline)";
     const stale = this.terminals.staleCount(view.folder, view.environment);
     const staleText = stale ? ` $(sync) ${stale}` : "";
     // Spins while the view is being re-read, so a slow server reads as busy.
@@ -111,7 +116,26 @@ export class StatusBar implements vscode.Disposable {
     item.show();
   }
 
-  private tooltip(view: NonNullable<ReturnType<Session["view"]>>, stale: number): vscode.MarkdownString {
+  /** Can't reach the server: says since when the names are, and when it tries again. Click tries now. */
+  private renderOffline(view: FolderView): void {
+    const icon = this.session.refreshing(view.folder) ? "$(sync~spin)" : "$(cloud-offline)";
+    const asOf = shownAsOf(view);
+    const next = this.session.reconnectAt;
+    const lines = [
+      `**Can't reach ${view.status!.server}**`,
+      view.offline!.message,
+      asOf ? `Showing what was read at ${clock(asOf)}.` : "",
+      next ? `Trying again at ${clock(next, true)}.` : "Trying again when this window has focus.",
+      "Click to try now.",
+    ];
+    this.item.text = `${icon} ${view.environment ?? "Dopbase"}: offline`;
+    this.item.tooltip = new vscode.MarkdownString(lines.filter(Boolean).join("\n\n"));
+    this.item.command = "dopbase.refresh";
+    this.item.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+    this.item.show();
+  }
+
+  private tooltip(view: FolderView, stale: number): vscode.MarkdownString {
     const status = view.status!;
     const who =
       view.access.kind === "allowed" && view.access.credential === "personal-token"

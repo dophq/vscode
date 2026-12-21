@@ -31,7 +31,7 @@ export async function signIn(session: Session, method?: SignInMethod): Promise<v
     return;
   }
   const folder = await session.chooseFolder("Sign in for which folder?");
-  const view = folder && (await busy("Reading Dopbase status…", () => session.refresh(folder)));
+  const view = folder && (await busy("Reading Dopbase status…", () => session.current(folder)));
   const server = view?.status?.server ?? "your Dopbase server";
 
   const methods: { method: SignInMethod; label: string; description: string; args: string[] }[] = [
@@ -94,7 +94,7 @@ export async function signOut(session: Session): Promise<void> {
   }
   const folder = await session.chooseFolder("Sign out for which folder?");
   if (!folder) return;
-  const view = session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.refresh(folder)));
+  const view = session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.current(folder)));
   if (view.access.kind === "signed-out") {
     void vscode.window.showInformationMessage(`You're not signed in to ${view.status?.server ?? "Dopbase"}.`);
     return;

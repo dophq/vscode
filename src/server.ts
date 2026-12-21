@@ -30,7 +30,7 @@ export async function switchServer(session: Session, context: vscode.ExtensionCo
   }
 
   const folder = session.activeFolder();
-  const view = folder && (session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.refresh(folder))));
+  const view = folder && (session.view(folder) ?? (await busy("Reading Dopbase status…", () => session.current(folder))));
   const current = view?.status?.server;
   const saved = view?.status?.global_server ?? current;
   const recent = context.globalState.get<string[]>(RECENT_KEY, []);

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import type { Session } from "./session";
+import { clock } from "./progress";
+import { shownAsOf, type FolderView, type Session } from "./session";
 import type { Terminals } from "./terminals";
 
 /** What the page draws. Built from the session; never holds a value or a credential. */
@@ -12,6 +13,8 @@ export interface SidebarState {
   loading: boolean;
   server?: string;
   connected?: boolean;
+  /** While the server can't be reached: how old the names are and when it tries again. */
+  offlineNote?: string;
   serverFromProject?: boolean;
   needsTrust?: boolean;
   error?: string;
@@ -112,7 +115,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
       ...base,
       folder: folder.name,
       server: status.server,
-      connected: status.server_status === "connected",
+      connected: view.reachable,
+      offlineNote: view.reachable ? undefined : offlineNote(view, this.session.reconnectAt),
       serverFromProject: status.server_source === "project",
       needsTrust: Boolean(view.error?.needsTrust),
       access,
@@ -130,6 +134,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
   dispose(): void {
     for (const subscription of this.subscriptions) subscription.dispose();
   }
+}
+
+function offlineNote(view: FolderView, reconnectAt: number | undefined): string | undefined {
+  const asOf = shownAsOf(view);
+  const parts = [
+    asOf ? `Showing what was read at ${clock(asOf)}.` : "",
+    reconnectAt ? `Trying again at ${clock(reconnectAt, true)}.` : "",
+  ];
+  return parts.filter(Boolean).join(" ") || undefined;
 }
 
 function nonce(): string {
@@ -216,7 +229,10 @@ function serverCard(s) {
       s.serverFromProject ? null : link("Switch", "dopbase.switchServer")),
     el("div", { class: "muted small" },
       s.connected ? "Connected" : "Can't reach the server",
-      s.serverFromProject ? " · set by the project file" : ""));
+      s.serverFromProject ? " · set by the project file" : ""),
+    s.connected ? null : el("div", { class: "muted small" },
+      s.offlineNote ? s.offlineNote + " " : "",
+      link("Try again", "dopbase.refresh")));
 }
 
 function folderLine(s) {

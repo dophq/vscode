@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { Cli, CliError, locateCli, type LocateResult } from "./cli";
 import { credentialKey, decideAccess, type Access, type CliStatus } from "./core/identity";
+import { alreadyRead, lastGood, reconnectDelayMs, type Listed } from "./core/connection";
 import { findEnvironment, optedIn, treatAsProtected } from "./core/environment";
 import { isEnvironmentRef } from "./core/names";
 import { isSupported } from "./core/version";
@@ -26,6 +27,11 @@ export interface SecretMeta {
   updatedAt: string;
 }
 
+export interface KeysChange {
+  environment: string;
+  keys?: SecretMeta[];
+}
+
 export type CliState =
   | { kind: "locating" }
   | { kind: "missing"; searched: string[] }
@@ -47,6 +53,13 @@ export interface FolderView {
   record?: EnvironmentRecord;
   keys?: Map<string, SecretMeta>;
   keysError?: CliError;
+  /** When `environments` and `keys` were read from the server. Earlier than the load when they were kept from before. */
+  environmentsAt?: number;
+  keysAt?: number;
+  /** Why this load couldn't reach the server. Lists read before stay, as of their time. */
+  offline?: CliError;
+  /** The server answered a list read in this load, or `status` reached it. */
+  reachable: boolean;
 }
 
 const PICK_KEY = "dopbase.pickedEnvironment";
@@ -64,8 +77,11 @@ export function envLabel(record: EnvironmentRecord): string {
  */
 export class Session implements vscode.Disposable {
   private cliState: CliState = { kind: "locating" };
+  private located?: Promise<CliState>;
   private readonly views = new Map<string, FolderView>();
   private readonly inFlight = new Map<string, Promise<FolderView>>();
+  /** When the latest load of each folder started, to skip file events it already saw. */
+  private readonly loadStarted = new Map<string, number>();
   /** Folders asked to refresh while a load was running; they load once more after it. */
   private readonly again = new Set<string>();
   private lastRefreshAll = 0;
@@ -74,9 +90,13 @@ export class Session implements vscode.Disposable {
   private readonly values = new Map<string, { value: string; at: number }>();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
-  private readonly keysChanged = new vscode.EventEmitter<string>();
-  /** Fires with an environment reference after the extension changed its secrets. */
+  private readonly keysChanged = new vscode.EventEmitter<KeysChange>();
+  /** Fires after the extension changed an environment's secrets, with its new key list when it has one. */
   readonly onDidChangeKeys = this.keysChanged.event;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private reconnectAttempt = 0;
+  /** When the next reconnect attempt runs, while a folder can't reach its server. */
+  reconnectAt?: number;
   private readonly refreshStarted = new vscode.EventEmitter<Promise<FolderView>>();
   /** Fires when a folder starts loading, with the load, so views can show progress until it settles. */
   readonly onDidStartRefresh = this.refreshStarted.event;
@@ -95,7 +115,12 @@ export class Session implements vscode.Disposable {
     return this.cliState.kind === "ready" ? this.cliState.cli : undefined;
   }
 
-  async locate(): Promise<CliState> {
+  locate(): Promise<CliState> {
+    this.located = this.find();
+    return this.located;
+  }
+
+  private async find(): Promise<CliState> {
     const configured = vscode.workspace.getConfiguration("dopbase").get<string>("path", "");
     const result: LocateResult = await locateCli(configured);
     if (!result.found) {
@@ -162,7 +187,8 @@ export class Session implements vscode.Disposable {
    * alt-tab.
    */
   async refreshAllIfStale(maxAgeMs: number): Promise<void> {
-    if (Date.now() - this.lastRefreshAll < maxAgeMs) return;
+    // Offline, coming back is the moment to try again.
+    if (!this.offline && Date.now() - this.lastRefreshAll < maxAgeMs) return;
     await this.refreshAll();
   }
 
@@ -185,6 +211,62 @@ export class Session implements vscode.Disposable {
     return load;
   }
 
+  /**
+   * The folder's view as of now, for a read that follows no change of its
+   * own: joins a load that is already running instead of queueing another
+   * one after it, as refresh does.
+   */
+  current(folder: vscode.WorkspaceFolder): Promise<FolderView> {
+    return this.inFlight.get(folder.uri.toString()) ?? this.refresh(folder);
+  }
+
+  /**
+   * For a file event: refreshes unless a load started after the file
+   * changed, which has already read it. The extension's own write of
+   * dopbase.json is followed by a refresh, so its file event is skipped.
+   */
+  refreshIfOlder(folder: vscode.WorkspaceFolder, changedAt: number | undefined): void {
+    if (alreadyRead(this.loadStarted.get(folder.uri.toString()), changedAt)) return;
+    void this.refresh(folder);
+  }
+
+  /** Whether some folder couldn't reach its server on its last load. */
+  get offline(): boolean {
+    return this.offlineFolders().length > 0;
+  }
+
+  private offlineFolders(): vscode.WorkspaceFolder[] {
+    return (vscode.workspace.workspaceFolders ?? []).filter((folder) => this.views.get(folder.uri.toString())?.offline);
+  }
+
+  /**
+   * While a folder can't reach its server, loads it again after 5, 10, 20,
+   * 40, then every 60 seconds, so the window catches up on its own when the
+   * network or the server comes back. An unfocused window waits for focus,
+   * which tries at once, so a window left in the background stays quiet.
+   */
+  private scheduleReconnect(): void {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectAt = undefined;
+    if (!this.offline) {
+      this.reconnectAttempt = 0;
+      return;
+    }
+    // A load still running schedules again when it ends.
+    if (this.inFlight.size) return;
+    const delay = reconnectDelayMs(this.reconnectAttempt);
+    this.reconnectAt = Date.now() + delay;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectAt = undefined;
+      if (!vscode.window.state.focused) {
+        this.changed.fire();
+        return;
+      }
+      this.reconnectAttempt++;
+      for (const folder of this.offlineFolders()) void this.refresh(folder);
+    }, delay);
+  }
+
   private async loadUntilSettled(folder: vscode.WorkspaceFolder, id: string): Promise<FolderView> {
     try {
       let view = await this.load(folder);
@@ -192,14 +274,19 @@ export class Session implements vscode.Disposable {
       return view;
     } finally {
       this.inFlight.delete(id);
+      this.scheduleReconnect();
       this.changed.fire();
     }
   }
 
   private async load(folder: vscode.WorkspaceFolder): Promise<FolderView> {
+    // A read asked for before the CLI is found would look signed out.
+    if (this.cliState.kind === "locating") await this.located;
+    this.loadStarted.set(folder.uri.toString(), Date.now());
     const cli = this.ready;
     const picked = this.picked(folder);
-    const view: FolderView = { folder, access: { kind: "signed-out" }, picked: Boolean(picked) };
+    const previous = this.view(folder);
+    const view: FolderView = { folder, access: { kind: "signed-out" }, picked: Boolean(picked), reachable: false };
     if (!cli) return this.store(view);
 
     const cwd = folder.uri.fsPath;
@@ -210,6 +297,7 @@ export class Session implements vscode.Disposable {
       return this.store(view);
     }
 
+    view.reachable = view.status.server_status === "connected";
     const key = credentialKey(view.status);
     view.access = decideAccess(view.status, this.verified.has(key));
     if (view.access.kind === "allowed" && view.status.server_status === "connected") this.verified.add(key);
@@ -229,8 +317,16 @@ export class Session implements vscode.Disposable {
     const unverified = view.access.kind === "refused" && view.access.reason === "unverified";
     if (view.access.kind !== "allowed" && !unverified) return this.store(view);
 
+    // Already allowed: the key list doesn't depend on the environment list,
+    // so both run at once and the load costs one round trip less. The
+    // unverified path stays in order, because `env list` decides whether
+    // the credential may read keys at all.
+    const keys = !unverified && view.environment ? this.listKeys(cli, view.environment, cwd) : undefined;
     try {
       view.environments = await cli.json<EnvironmentRecord[]>(["env", "list"], { cwd });
+      // `status` gives up on a server slower than about 3 seconds and says
+      // offline; a list that came back says otherwise.
+      view.reachable = true;
       if (unverified) {
         // Offline, status can't tell an AI agent token from a personal one,
         // so ask again now that the server answers and decide on that.
@@ -242,18 +338,45 @@ export class Session implements vscode.Disposable {
       view.record = view.environment ? findEnvironment(view.environments, view.environment, view.status.project) : undefined;
     } catch (error) {
       view.error = asCliError(error);
-      if (view.access.kind !== "allowed") return this.store(view);
-    }
-
-    if (view.environment) {
-      try {
-        const keys = await cli.json<SecretMeta[]>(["secret", "list", view.environment], { cwd });
-        view.keys = new Map(keys.map((meta) => [meta.key, meta]));
-      } catch (error) {
-        view.keysError = asCliError(error);
+      if (view.access.kind !== "allowed") {
+        // An unconfirmed token with the server down still needs the reconnect.
+        if (view.error.connection) view.offline = view.error;
+        return this.store(view);
       }
     }
+
+    // Couldn't reach the server: keep what this account read before, so a
+    // dropped connection doesn't empty the tree or forget which environments
+    // are protected.
+    const now = Date.now();
+    const account = credentialKey(view.status);
+    const environments = lastGood(view.environments, view.error?.connection, listedEnvironments(previous), account, now);
+    view.environments = environments.value;
+    view.environmentsAt = environments.at;
+    if (environments.stale && view.environment) view.record = findEnvironment(environments.value!, view.environment, view.status.project);
+
+    if (view.environment) {
+      const result = await (keys ?? this.listKeys(cli, view.environment, cwd));
+      if (result instanceof CliError) view.keysError = result;
+      else view.reachable = true;
+      const fresh = result instanceof CliError ? undefined : result;
+      const failure = result instanceof CliError ? result.connection : undefined;
+      const kept = lastGood(fresh, failure, listedKeys(previous), `${account}|${view.environment}`, now);
+      view.keys = kept.value;
+      view.keysAt = kept.at;
+    }
+    view.offline = [view.error, view.keysError].find((error) => error?.connection);
+    if (view.offline) view.reachable = false;
     return this.store(view);
+  }
+
+  private async listKeys(cli: Cli, environment: string, cwd: string): Promise<Map<string, SecretMeta> | CliError> {
+    try {
+      const keys = await cli.json<SecretMeta[]>(["secret", "list", environment], { cwd });
+      return new Map(keys.map((meta) => [meta.key, meta]));
+    } catch (error) {
+      return asCliError(error);
+    }
   }
 
   private async store(view: FolderView): Promise<FolderView> {
@@ -262,7 +385,7 @@ export class Session implements vscode.Disposable {
     const current = active ? this.views.get(active.uri.toString()) : view;
     await Promise.all([
       vscode.commands.executeCommand("setContext", "dopbase.signedIn", current?.access.kind === "allowed"),
-      vscode.commands.executeCommand("setContext", "dopbase.serverReachable", current?.status?.server_status === "connected"),
+      vscode.commands.executeCommand("setContext", "dopbase.serverReachable", Boolean(current?.reachable)),
       vscode.commands.executeCommand("setContext", "dopbase.environmentReady", Boolean(current?.keys)),
     ]);
     this.changed.fire();
@@ -300,16 +423,60 @@ export class Session implements vscode.Disposable {
    */
   async afterWrite(folder: vscode.WorkspaceFolder, environment: string): Promise<void> {
     this.values.clear();
-    this.keysChanged.fire(environment);
-    await busy("Refreshing Dopbase…", () => this.refresh(folder));
+    const view = this.view(folder);
+    const cli = this.ready;
+    const record = view?.environments && findEnvironment(view.environments, environment, view.status?.project);
+    if (!view || !cli || !record || view.offline || this.inFlight.has(folder.uri.toString())) {
+      // A new environment, a view that is changing anyway, or one that
+      // couldn't reach the server, which this write just did: read it all.
+      this.keysChanged.fire({ environment });
+      await busy("Refreshing Dopbase…", () => this.refresh(folder));
+      return;
+    }
+    // Only this environment's keys changed, so one `secret list` brings the
+    // view up to date instead of the three calls of a full load.
+    const keys = await busy("Refreshing Dopbase…", () => this.listKeys(cli, environment, folder.uri.fsPath));
+    // A load that finished meanwhile replaced the view; patching the old
+    // one would undo it, so read everything again.
+    if (keys instanceof CliError || this.view(folder) !== view) {
+      this.keysChanged.fire({ environment });
+      await this.refresh(folder);
+      return;
+    }
+    record.secretCount = keys.size;
+    if (view.record?.id === record.id) {
+      view.keys = keys;
+      view.keysAt = Date.now();
+      view.keysError = undefined;
+    }
+    await this.store(view);
+    this.keysChanged.fire({ environment, keys: [...keys.values()] });
   }
 
   dispose(): void {
+    clearTimeout(this.reconnectTimer);
     this.values.clear();
     this.changed.dispose();
     this.keysChanged.dispose();
     this.refreshStarted.dispose();
   }
+}
+
+function listedEnvironments(view: FolderView | undefined): Listed<EnvironmentRecord[]> | undefined {
+  if (!view?.status) return undefined;
+  return { identity: credentialKey(view.status), value: view.environments, at: view.environmentsAt };
+}
+
+function listedKeys(view: FolderView | undefined): Listed<Map<string, SecretMeta>> | undefined {
+  if (!view?.status || !view.environment) return undefined;
+  return { identity: `${credentialKey(view.status)}|${view.environment}`, value: view.keys, at: view.keysAt };
+}
+
+/** When the oldest list on show was read, while the folder can't reach its server. */
+export function shownAsOf(view: FolderView): number | undefined {
+  if (!view.offline) return undefined;
+  const times = [view.environments && view.environmentsAt, view.keys && view.keysAt].filter((at): at is number => typeof at === "number");
+  return times.length ? Math.min(...times) : undefined;
 }
 
 export function usesDopbase(view: FolderView): boolean {

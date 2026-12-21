@@ -100,7 +100,7 @@ export async function importDotenv(session: Session, uri?: vscode.Uri): Promise<
     void vscode.window.showWarningMessage("Open the folder that holds this file first.");
     return;
   }
-  const view = await busy("Reading Dopbase status…", () => session.refresh(folder));
+  const view = await busy("Reading Dopbase status…", () => session.current(folder));
   if (view.access.kind === "allowed" && !view.environment) {
     await setupProject(session, { folder, from: file });
     return;
@@ -184,6 +184,7 @@ export async function importInto(session: Session, target: EnvTarget, file: vsco
     terminalName: `Dopbase · import ${name}`,
     failure: `Couldn't import ${name}`,
     progress: `Importing ${name}…`,
+    environment,
   });
   if (!done.ok) return false;
   await session.afterWrite(folder, environment);

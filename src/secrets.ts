@@ -64,7 +64,7 @@ const FORMATS = [
  * through VS Code. Doppler's extension has nothing like it.
  */
 export async function generateSecret(session: Session, args: unknown): Promise<void> {
-  const target = await resolveKey(session, args, "generate a value for");
+  const target = await resolveKey(session, args, "generate a value for", { meta: true });
   if (target) await generateValue(session, target);
 }
 
@@ -87,6 +87,7 @@ async function generateValue(session: Session, target: KeyTarget): Promise<void>
     terminalName: `Dopbase · generate ${key}`,
     failure: `Couldn't generate ${key}`,
     progress: `Generating ${key}…`,
+    environment,
   });
   if (!done.ok) return;
   await session.afterWrite(folder, environment);
@@ -115,6 +116,7 @@ export async function deleteSecret(session: Session, args: unknown): Promise<voi
     terminalName: `Dopbase · delete ${key}`,
     failure: `Couldn't delete ${key}`,
     progress: `Deleting ${key}…`,
+    environment,
   });
   if (done.ok) await session.afterWrite(folder, environment);
 }
@@ -194,6 +196,7 @@ async function rollback(session: Session, target: KeyTarget, version: number): P
     terminalName: `Dopbase · roll back ${key}`,
     failure: `Couldn't roll back ${key}`,
     progress: `Rolling back ${key}…`,
+    environment,
   });
   if (!done.ok) return;
   await session.afterWrite(folder, environment);

@@ -2,7 +2,7 @@
   "name": "dopbase",
   "displayName": "Dopbase: Secrets & Environment Variables",
   "description": "Run, debug and autocomplete environment variables from Dopbase, the self-hosted secrets manager, instead of .env files.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "preview": true,
   "publisher": "dopbase",
   "license": "Apache-2.0",
@@ -600,7 +600,12 @@
       {
         "view": "dopbase.secrets",
         "contents": "You can't reach any environment on this server yet.\n[Set up this folder](command:dopbase.setupProject)",
-        "when": "dopbase.cliFound && dopbase.signedIn"
+        "when": "dopbase.cliFound && dopbase.signedIn && dopbase.serverReachable"
+      },
+      {
+        "view": "dopbase.secrets",
+        "contents": "Can't reach the Dopbase server. Your projects show here once it answers, and the extension keeps trying.\n[Try again](command:dopbase.refresh)",
+        "when": "dopbase.cliFound && dopbase.signedIn && !dopbase.serverReachable"
       }
     ],
     "taskDefinitions": [
