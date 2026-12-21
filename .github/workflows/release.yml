@@ -17,6 +17,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # The Marketplace's Trusted Publishing policy names this environment, and
+    # the OIDC token only carries it when the job runs in it.
+    environment: production
     permissions:
       contents: write
       id-token: write
