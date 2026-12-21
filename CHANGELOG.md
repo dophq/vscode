@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-21
+
+Adds a Secrets tree, folder setup, `.env` import, F5 for Python and Dopbase tasks. Still needs the `dopbase` CLI 0.2.5 or later, and nothing here needs a newer CLI or server.
+
+### Added
+
+- A **Secrets** view in the sidebar with your projects, environments and keys, each key's version and age, and keys no code in the folder reads dimmed (`dopbase.tree.markUnused`).
+- Right-click a key to reveal it, set it in a terminal, have the server generate a random value that never reaches VS Code, see its history and roll back, copy its name or delete it. History and Generate are also on hover.
+- Right-click an environment to add a key, use it in this window, compare it with another environment by key name, edit all its secrets in a terminal, clone it, export it to a file, or open it in the admin UI.
+- **Dopbase: Set up this folder** creates or picks a project and environment, can start from a `.env` file, and writes `dopbase.json`.
+- **Dopbase: Import a .env file**, with a preview first and an offer to trash or gitignore the file after. The extension offers it when it finds one (`dopbase.dotenv.suggestImport`).
+- F5 on Python launch configurations (`debugpy` and `python`) runs under `dopbase run`, like Node.
+- A `dopbase` task type: package.json scripts show up in **Tasks: Run Task**, and `tasks.json` entries run any command with the secrets. Tasks on a protected environment ask first.
+- A daily check for a newer `dopbase` CLI (`dopbase.checkForUpdates`) and **Dopbase: Check for a newer dopbase CLI**.
+
+### Changed
+
+- Writes to a protected environment (set, generate, delete, roll back, import, edit, clone, export) ask first.
+- The sidebar's main button in a folder without a project file is now **Set up this folder**.
+- While the CLI waits on the server, the status bar shows a spinner and what it's doing, and the sidebar and Secrets views show a progress bar.
+
 ## 0.1.0 - 2026-12-19
 
 First preview release. Needs the `dopbase` CLI 0.2.5 or later.
