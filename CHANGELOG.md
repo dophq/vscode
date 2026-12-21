@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ## 0.2.1 - 2026-12-21
 
-Holds up better on slow and dropped connections. Still needs the `dopbase` CLI 0.2.5 or later.
+Holds up better on slow and dropped connections. 0.2.0 never reached the Marketplace, so this release also brings everything listed under 0.2.0. Still needs the `dopbase` CLI 0.2.5 or later.
 
 ### Changed
 
@@ -22,6 +22,7 @@ Holds up better on slow and dropped connections. Still needs the `dopbase` CLI 0
 
 - With the server down when VS Code started, the Secrets view said you couldn't reach any environment and offered setup. It now says it can't reach the server.
 - A server slower than about 3 seconds no longer shows as offline while lists still load.
+- The Dopbase icon in the activity bar is drawn at the same size as VS Code's own icons.
 
 ## 0.2.0 - 2026-12-21
 
