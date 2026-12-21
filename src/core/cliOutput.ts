@@ -1,3 +1,5 @@
+import { connectionFailure, type ConnectionFailure } from "./connection";
+
 /**
  * A failed `dopbase --json` call. The CLI prints, on stderr,
  * `{"success":false,"error":{"CLI_ERROR":"SERVER_CODE: message"}}`; most
@@ -10,9 +12,16 @@ export class CliError extends Error {
     readonly cliCode: string | undefined,
     readonly serverCode: string | undefined,
     readonly exitCode: number | null,
+    /** The extension stopped the call because it ran too long. */
+    readonly killed = false,
   ) {
     super(message);
     this.name = "CliError";
+  }
+
+  /** How the call failed to reach the server, if that's why it failed. */
+  get connection(): ConnectionFailure | undefined {
+    return connectionFailure(this.message, this.killed);
   }
 
   // 0.2.5 gives these cases no codes of their own, so they are matched on
@@ -71,7 +80,8 @@ export function parseCliJson<T>(stdout: string, stderr: string, exitCode: number
   if (failure) {
     const entries = Object.entries(failure.error ?? {});
     const [cliCode, raw] = entries[0] ?? [undefined, firstLine(stderr) || "The command failed."];
-    const message = String(raw);
+    // The CLI puts its advice on a second line; toasts and tooltips read better with one.
+    const message = String(raw).trim().replace(/\s*\n\s*/g, " ");
     const serverCode = message.match(/^([A-Z][A-Z0-9_]{2,}):\s/)?.[1];
     const clean = serverCode ? message.slice(serverCode.length + 1).trim() : message;
     throw new CliError(clean, cliCode, serverCode, exitCode);

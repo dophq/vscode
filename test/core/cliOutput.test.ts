@@ -51,6 +51,13 @@ describe("parseCliJson", () => {
     expect(parseCliJson("null\n", "", 0)).toBeNull();
   });
 
+  it("joins the CLI's two-line message into one line", () => {
+    const error = failure(
+      '{"error":{"CLI_ERROR":"Could not connect to Dopbase at http://localhost:8899.\\nCheck that the server is running."},"success":false}',
+    );
+    expect(error.message).toBe("Could not connect to Dopbase at http://localhost:8899. Check that the server is running.");
+  });
+
   it("uses stderr when a failed call printed no JSON", () => {
     expect(() => parseCliJson("", "Error: connection refused\nmore", 1)).toThrow("Error: connection refused");
   });
@@ -58,6 +65,11 @@ describe("parseCliJson", () => {
 
 // Messages recorded from dopbase 0.2.5.
 describe("CliError cases", () => {
+  it("knows a call failed because the server couldn't be reached", () => {
+    const error = failure('{"error":{"CLI_ERROR":"Could not connect to Dopbase at http://localhost:8899."},"success":false}');
+    expect(error.connection).toBe("unreachable");
+  });
+
   it("knows the CLI wants a project file's server confirmed", () => {
     const error = failure(
       `{"error":{"CLI_ERROR":"http://127.0.0.1:8941 isn't trusted yet. Run a dopbase command here in a terminal to trust it, or set DOPBASE_SERVER=http://127.0.0.1:8941"},"success":false}`,
