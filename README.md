@@ -38,7 +38,9 @@ Only your own account works here. The extension refuses runner tokens and AI age
 
 **Sidebar.** The Dopbase icon in the activity bar opens a page that shows whether you're signed in, as whom, the server and whether it answers, and the environment this window uses. Each state comes with its next step as a button: install the CLI, sign in, confirm a server, pick an environment, or open a terminal. Its sign-in buttons run `dopbase login` in a terminal like the command does, so the page never asks for a password or token.
 
-**Status bar.** Shows the environment, a lock for a protected one, and an offline mark when the server can't be reached. The tooltip says where the environment came from, which server is used and who is signed in.
+**Status bar.** Shows the environment and a lock for a protected one. The tooltip says where the environment came from, which server is used and who is signed in. While a call is running, the status bar spins and says what it's doing, and adds a note when the server is slow to answer.
+
+**When the server can't be reached.** The status bar reads "offline", and the Secrets view and the picker keep the names they last read, marked with the time. The extension tries again after 5, 10, 20 and 40 seconds, then once a minute while the window has focus, and right away when you switch back to the window. Click the status bar to try now. If a change fails because the server stopped answering, it may still have gone through, and the message tells you to check.
 
 **Environments.** The picker lists only environments your account can reach. Your pick applies to this window and is never written into the project file. Without a pick, the CLI decides, including the project file's `branches` map when you switch git branches. A default saved with `dopbase env default` doesn't count on its own: hover, completion, missing-key hints and F5 stay off in a folder until it has a project file or you pick an environment in that window.
 
