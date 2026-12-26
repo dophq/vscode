@@ -3,7 +3,6 @@
   "displayName": "Dopbase: Secrets & Environment Variables",
   "description": "Run, debug and autocomplete environment variables from Dopbase, the self-hosted secrets manager, instead of .env files.",
   "version": "0.2.1",
-  "preview": true,
   "publisher": "dopbase",
   "license": "Apache-2.0",
   "repository": {
